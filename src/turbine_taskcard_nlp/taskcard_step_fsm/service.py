@@ -408,6 +408,7 @@ class TaskcardStepFsm:
                     raw_tol=token.attrs.get("TOL", ""),
                     seq_slot=token.attrs.get("SEQ", ""),
                     span=token.span,
+                    raw_phase=token.attrs.get("PHASE", "") or self._attrs.get("PHASE", ""),
                 )
             )
         elif token.kind == TokenKind.CHECKPOINT_TAG:

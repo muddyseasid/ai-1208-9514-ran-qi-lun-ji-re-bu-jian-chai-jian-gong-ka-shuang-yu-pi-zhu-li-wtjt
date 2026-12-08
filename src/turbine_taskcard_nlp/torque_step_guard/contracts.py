@@ -25,6 +25,19 @@ class GuardVerdictCode(str, Enum):
     TORQUE_OUT_OF_SPEC = "TORQUE_OUT_OF_SPEC"
     TOLERANCE_OUT_OF_SPEC = "TOLERANCE_OUT_OF_SPEC"
     MISSING_HOLD_WITNESS = "MISSING_HOLD_WITNESS"
+    # Component has no entry in the bound manual revision -> cannot sign.
+    UNKNOWN_COMPONENT = "UNKNOWN_COMPONENT"
+    # CLEARANCE / 间隙 measurement lacks a WITNESS or HOLD checkpoint.
+    MISSING_CLEARANCE_WITNESS = "MISSING_CLEARANCE_WITNESS"
+    # Legacy card force value cannot be classified as pre- or final tightening.
+    TORQUE_PHASE_AMBIGUOUS = "TORQUE_PHASE_AMBIGUOUS"
+    INVALID_TORQUE_PHASE = "INVALID_TORQUE_PHASE"
+
+
+class TorquePhase(str, Enum):
+    PRE = "PRE"
+    FINAL = "FINAL"
+    UNKNOWN = "UNKNOWN"
 
 
 @dataclass(frozen=True)
@@ -34,6 +47,7 @@ class CanonicalTorque:
     value_nm: Decimal
     tolerance_pct: Decimal
     seq_slot: str
+    phase: str = TorquePhase.FINAL.value
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -42,6 +56,7 @@ class CanonicalTorque:
             "value_nm": str(self.value_nm),
             "tolerance_pct": str(self.tolerance_pct),
             "seq_slot": self.seq_slot,
+            "phase": self.phase,
         }
 
 

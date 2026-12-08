@@ -59,6 +59,18 @@ ENDSTEP
 | `BILINGUAL_MISMATCH` | 关键工步缺少 `[EN]`/`[ZH]` 或双语所引力矩值与 `<<TORQUE>>` 冲突 | 阻断签认并隔离 |
 | `STALE_MANUAL_VERSION` | 会话绑定手册版本落后于当前激活版本或已回滚版本 | 丢弃未提交残步并拒绝落库 |
 
+### 2.3 预紧 / 终紧与签认裁决规则
+
+工卡力矩工步可能包含多次拧紧读数（预紧、终紧）。系统按下列顺序裁决，任一不满足即阻断签认并隔离：
+
+1. **部件可签性**：`KIND=TORQUE` 或携带 `<<TORQUE>>` 的工步，其 `[COMP=...]` 必须存在于当前绑定手册版本的 `torque_specs`，否则记 `UNKNOWN_COMPONENT`，不得签认。
+2. **阶段识别**：优先采用 `<<TORQUE ... phase=PRE|FINAL>>` 或工步头 `[PHASE=...]` 显式标签；缺省时从 `[EN]`/`[ZH]` 原文（`pre-tighten`/预紧/初紧 与 `final`/终紧/复紧）推断。仍无法判定且读数低于终紧下限时记为 `TORQUE_PHASE_AMBIGUOUS`，除非手册显式允许历史工卡歧义（`allow_legacy_phase_ambiguity`，默认 true）。
+3. **预紧下限**：显式或推断为预紧的读数低于终紧下限 `min_nm` 仍可合规；若手册配置了 `pre_min_nm`/`pre_max_nm` 则按其校验。预紧读数超过终紧上限 `max_nm` 视为前序过扭，记 `TORQUE_OUT_OF_SPEC`。
+4. **前序读数**：同一工步内早先的 `<<TORQUE>>` 读数若换算失败或单位非法（`UNSUPPORTED_TORQUE_UNIT`），或数值超过 `max_nm`（前序过扭），即使最终读数在带内也阻断签认。
+5. **终紧判定**：终紧读数须落在 `[min_nm, max_nm]`，公差不超过 `max_tolerance_pct`，`require_hold=true` 的部件须存在 `witness=HOLD`；预紧过程可不要求 HOLD。
+6. **间隙工步**：`KIND=CLEARANCE` 必须有 `witness=WITNESS` 或 `HOLD` 校验点，否则记 `MISSING_CLEARANCE_WITNESS`。
+7. **版本一致性**：阶段、带内、公差、见证点判定均以会话绑定的同一手册版本（`draft.manual_version == active.version` 且落库事务内二次核对）为准；换版期间旧版残步一律失效，不以新版参数签认旧版读数。
+
 ## 3. 工步号续接与迟到窗口规则
 
 - 当前会话水位为 `(last_major, last_minor)`（初始为 `(0, 0)`）。

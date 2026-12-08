@@ -49,6 +49,7 @@ class TorqueReadingRaw:
     raw_tol: str
     seq_slot: str
     span: OffsetSpan
+    raw_phase: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -56,6 +57,7 @@ class TorqueReadingRaw:
             "raw_unit": self.raw_unit,
             "raw_tol": self.raw_tol,
             "seq_slot": self.seq_slot,
+            "raw_phase": self.raw_phase,
             "span": self.span.to_dict(),
         }
 

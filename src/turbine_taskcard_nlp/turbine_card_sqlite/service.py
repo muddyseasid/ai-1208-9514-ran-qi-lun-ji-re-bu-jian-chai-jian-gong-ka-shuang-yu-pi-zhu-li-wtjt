@@ -43,6 +43,7 @@ def compute_step_payload_hash(
     torque_nm: Optional[str],
     tolerance_pct: Optional[str],
     checkpoint_code: Optional[str],
+    torque_phase: Optional[str] = None,
 ) -> str:
     canonical = json.dumps(
         {
@@ -56,6 +57,7 @@ def compute_step_payload_hash(
             "torque_nm": torque_nm,
             "tolerance_pct": tolerance_pct,
             "checkpoint_code": checkpoint_code,
+            "torque_phase": torque_phase,
         },
         ensure_ascii=False,
         sort_keys=True,
@@ -128,6 +130,7 @@ class TurbineCardSqliteStore:
                     torque_nm TEXT,
                     torque_unit_raw TEXT,
                     tolerance_pct TEXT,
+                    torque_phase TEXT,
                     checkpoint_code TEXT,
                     witness_level TEXT,
                     timing_tag TEXT NOT NULL,
@@ -161,6 +164,13 @@ class TurbineCardSqliteStore:
                     ON quarantine_records(session_id, id);
                 """
             )
+            # Migrate ledgers created before torque phase tracking existed.
+            cols = {
+                str(r[1])
+                for r in self._conn.execute("PRAGMA table_info(signed_steps)").fetchall()
+            }
+            if "torque_phase" not in cols:
+                self._conn.execute("ALTER TABLE signed_steps ADD COLUMN torque_phase TEXT")
 
     @property
     def db_path(self) -> Path:
@@ -221,6 +231,7 @@ class TurbineCardSqliteStore:
             torque_nm=row["torque_nm"],
             torque_unit_raw=row["torque_unit_raw"],
             tolerance_pct=row["tolerance_pct"],
+            torque_phase=row["torque_phase"],
             checkpoint_code=row["checkpoint_code"],
             witness_level=row["witness_level"],
             timing_tag=StepTimingTag(row["timing_tag"]),
@@ -603,8 +614,9 @@ class TurbineCardSqliteStore:
         torque_nm: Optional[str],
         torque_unit_raw: Optional[str],
         tolerance_pct: Optional[str],
-        checkpoint_code: Optional[str],
-        witness_level: Optional[str],
+        torque_phase: Optional[str] = None,
+        checkpoint_code: Optional[str] = None,
+        witness_level: Optional[str] = None,
         timing_tag: StepTimingTag,
         idempotency_key: str,
         byte_start: int,
@@ -622,6 +634,7 @@ class TurbineCardSqliteStore:
             torque_nm=torque_nm,
             tolerance_pct=tolerance_pct,
             checkpoint_code=checkpoint_code,
+            torque_phase=torque_phase,
         )
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
@@ -698,9 +711,9 @@ class TurbineCardSqliteStore:
                         session_id, turbine_unit, manual_id, manual_version,
                         step_code, step_major, step_minor, step_kind, component,
                         en_text, zh_text, torque_nm, torque_unit_raw, tolerance_pct,
-                        checkpoint_code, witness_level, timing_tag,
+                        torque_phase, checkpoint_code, witness_level, timing_tag,
                         idempotency_key, payload_hash, byte_start, byte_end, committed_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         session_id,
@@ -717,6 +730,7 @@ class TurbineCardSqliteStore:
                         torque_nm,
                         torque_unit_raw,
                         tolerance_pct,
+                        torque_phase,
                         checkpoint_code,
                         witness_level,
                         timing_tag.value,

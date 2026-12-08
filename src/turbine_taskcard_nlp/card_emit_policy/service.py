@@ -92,9 +92,9 @@ class CardEmitPolicyEngine:
     def _extract_canonical_fields(
         self,
         draft: StepFrameDraft,
-    ) -> tuple[Optional[str], Optional[str], Optional[str]]:
+    ) -> tuple[Optional[str], Optional[str], Optional[str], Optional[str]]:
         if not draft.torque_readings:
-            return None, None, None
+            return None, None, None, None
         primary = draft.torque_readings[-1]
         try:
             canon = convert_torque_to_nm(
@@ -103,7 +103,7 @@ class CardEmitPolicyEngine:
                 primary.raw_tol,
                 primary.seq_slot,
             )
-            return str(canon.value_nm), canon.raw_unit, str(canon.tolerance_pct)
+            return str(canon.value_nm), canon.raw_unit, str(canon.tolerance_pct), canon.phase
         except (KeyError, ValueError):
             return primary.raw_val, primary.raw_unit, primary.raw_tol
 
@@ -145,7 +145,7 @@ class CardEmitPolicyEngine:
             draft.idempotency_key,
         )
         if existing is not None:
-            torque_nm, unit_raw, tol_pct = self._extract_canonical_fields(draft)
+            torque_nm, unit_raw, tol_pct, phase = self._extract_canonical_fields(draft)
             primary_cp = draft.checkpoints[-1] if draft.checkpoints else None
             try:
                 receipt = self._store.commit_signed_step(
@@ -166,6 +166,7 @@ class CardEmitPolicyEngine:
                     torque_nm=torque_nm,
                     torque_unit_raw=unit_raw,
                     tolerance_pct=tol_pct,
+                    torque_phase=phase,
                     checkpoint_code=primary_cp.code if primary_cp else None,
                     witness_level=draft.highest_witness.value,
                     timing_tag=StepTimingTag.REPLAY_DEDUP,
@@ -242,6 +243,7 @@ class CardEmitPolicyEngine:
                 torque_nm=str(canonical.value_nm) if canonical else None,
                 torque_unit_raw=canonical.raw_unit if canonical else None,
                 tolerance_pct=str(canonical.tolerance_pct) if canonical else None,
+                torque_phase=canonical.phase if canonical else None,
                 checkpoint_code=primary_cp.code if primary_cp else None,
                 witness_level=draft.highest_witness.value,
                 timing_tag=decision.timing_tag,

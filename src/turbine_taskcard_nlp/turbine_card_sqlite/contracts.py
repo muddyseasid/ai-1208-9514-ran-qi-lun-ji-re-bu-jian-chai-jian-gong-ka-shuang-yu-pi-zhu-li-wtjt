@@ -50,22 +50,44 @@ class TorqueSpecBand:
     max_nm: Decimal
     max_tolerance_pct: Decimal
     require_hold: bool = False
+    # Pre-tightening (预紧) band. When absent, a reading below ``min_nm`` that
+    # is positively identified as a pre-tightening pass is still accepted, but
+    # it must never exceed ``max_nm`` (which would mean prior over-torque).
+    pre_min_nm: Optional[Decimal] = None
+    pre_max_nm: Optional[Decimal] = None
+    # Legacy workcards often cannot distinguish pre- from final tightening.
+    # ``allow_legacy_phase_ambiguity`` lets an unlabelled reading below the
+    # final lower bound be treated as a pre-tightening pass instead of being
+    # rejected outright; it still must not exceed ``max_nm``.
+    allow_legacy_phase_ambiguity: bool = True
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "min_nm": str(self.min_nm),
             "max_nm": str(self.max_nm),
             "max_tolerance_pct": str(self.max_tolerance_pct),
             "require_hold": self.require_hold,
         }
+        if self.pre_min_nm is not None:
+            payload["pre_min_nm"] = str(self.pre_min_nm)
+        if self.pre_max_nm is not None:
+            payload["pre_max_nm"] = str(self.pre_max_nm)
+        if not self.allow_legacy_phase_ambiguity:
+            payload["allow_legacy_phase_ambiguity"] = False
+        return payload
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "TorqueSpecBand":
+        pre_min = payload.get("pre_min_nm")
+        pre_max = payload.get("pre_max_nm")
         return cls(
             min_nm=Decimal(str(payload["min_nm"])),
             max_nm=Decimal(str(payload["max_nm"])),
             max_tolerance_pct=Decimal(str(payload["max_tolerance_pct"])),
             require_hold=bool(payload.get("require_hold", False)),
+            pre_min_nm=Decimal(str(pre_min)) if pre_min is not None else None,
+            pre_max_nm=Decimal(str(pre_max)) if pre_max is not None else None,
+            allow_legacy_phase_ambiguity=bool(payload.get("allow_legacy_phase_ambiguity", True)),
         )
 
 
@@ -143,6 +165,7 @@ class SignedStepRecord:
     torque_nm: Optional[str]
     torque_unit_raw: Optional[str]
     tolerance_pct: Optional[str]
+    torque_phase: Optional[str]
     checkpoint_code: Optional[str]
     witness_level: Optional[str]
     timing_tag: StepTimingTag
@@ -169,6 +192,7 @@ class SignedStepRecord:
             "torque_nm": self.torque_nm,
             "torque_unit_raw": self.torque_unit_raw,
             "tolerance_pct": self.tolerance_pct,
+            "torque_phase": self.torque_phase,
             "checkpoint_code": self.checkpoint_code,
             "witness_level": self.witness_level,
             "timing_tag": self.timing_tag.value,

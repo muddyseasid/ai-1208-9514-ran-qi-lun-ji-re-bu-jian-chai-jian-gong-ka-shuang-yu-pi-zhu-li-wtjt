@@ -271,5 +271,105 @@ class TestOverhaulStreamMux(unittest.TestCase):
         self.assertIn("老旧终端透平叶片批注", cards[0].zh_text)
 
 
+    def test_pretorque_and_cross_version_concurrency_rules_end_to_end(self) -> None:
+        self.mux.open_session(session_id="rules-e2e", turbine_unit="GT-RULES", manual_id="GT9FA-HOT")
+
+        # 1. Pre-tightening pass below final lower bound is compliant and signed.
+        pre = (
+            "STEP 01.01 [KIND=TORQUE] [COMP=ROTOR_TIEBOLT] [IDEM=r-pre-01] [PHASE=PRE]\n"
+            "[EN] Pre-tighten tie-bolt to 900.0 N·m.\n"
+            "[ZH] 预紧拉杆螺栓至 900.0 N·m。\n"
+            "<<TORQUE val=900.0 unit=N·m tol=3.0% phase=PRE>>\n"
+            "<<CHECKPOINT code=PRE-01 witness=WITNESS>>\n"
+            "ENDSTEP\n"
+        ).encode("utf-8")
+        rep = self.mux.ingest_chunk("rules-e2e", pre, eof=False)
+        signed = self.store.list_signed_steps("rules-e2e")
+        self.assertEqual(len(signed), 1)
+        self.assertEqual(signed[0].torque_phase, "PRE")
+
+        # 2. Final pass with a prior over-torque reading is rejected.
+        prior_over = (
+            "STEP 01.02 [KIND=TORQUE] [COMP=ROTOR_TIEBOLT] [IDEM=r-over-02]\n"
+            "[EN] Final tighten to 1,420.0 N·m after a 1,650.0 N·m over-torque pass.\n"
+            "[ZH] 先前过扭 1,650.0 N·m 后终紧至 1,420.0 N·m。\n"
+            "<<TORQUE val=1,650.0 unit=N·m tol=3.0% phase=PRE>>\n"
+            "<<TORQUE val=1,420.0 unit=N·m tol=3.0% phase=FINAL>>\n"
+            "<<CHECKPOINT code=TRQ-02 witness=HOLD>>\n"
+            "ENDSTEP\n"
+        ).encode("utf-8")
+        rep = self.mux.ingest_chunk("rules-e2e", prior_over, eof=False)
+        self.assertEqual(len(self.store.list_signed_steps("rules-e2e")), 1)
+        reasons = [q.reason_code for q in self.store.list_quarantine_records("rules-e2e")]
+        self.assertIn("TORQUE_OUT_OF_SPEC", reasons)
+
+        # 3. Unknown component is not signable.
+        unknown = (
+            "STEP 01.02 [KIND=TORQUE] [COMP=MYSTERY_PART] [IDEM=r-unk-02]\n"
+            "[EN] Apply 1,420.0 N·m to undocumented component.\n"
+            "[ZH] 对未登记部件施加 1,420.0 N·m。\n"
+            "<<TORQUE val=1,420.0 unit=N·m tol=3.0% phase=FINAL>>\n"
+            "<<CHECKPOINT code=UNK-02 witness=HOLD>>\n"
+            "ENDSTEP\n"
+        ).encode("utf-8")
+        self.mux.ingest_chunk("rules-e2e", unknown, eof=False)
+        reasons = [q.reason_code for q in self.store.list_quarantine_records("rules-e2e")]
+        self.assertIn("UNKNOWN_COMPONENT", reasons)
+
+        # 4. CLEARANCE step without witness is not released.
+        clearance = (
+            "STEP 01.02 [KIND=CLEARANCE] [COMP=ROTOR_TIEBOLT] [IDEM=r-clr-02]\n"
+            "[EN] Measure axial clearance 0.20 mm.\n"
+            "[ZH] 测量轴向间隙 0.20 mm。\n"
+            "ENDSTEP\n"
+        ).encode("utf-8")
+        self.mux.ingest_chunk("rules-e2e", clearance, eof=False)
+        self.assertEqual(len(self.store.list_signed_steps("rules-e2e")), 1)
+        reasons = [q.reason_code for q in self.store.list_quarantine_records("rules-e2e")]
+        self.assertIn("MISSING_CLEARANCE_WITNESS", reasons)
+
+    def test_signoff_uses_same_manual_version_under_concurrent_upgrade(self) -> None:
+        self.mux.open_session(session_id="ver-race", turbine_unit="GT-RACE", manual_id="GT9FA-HOT")
+        frame_v1 = (
+            "STEP 01.01 [KIND=TORQUE] [COMP=ROTOR_TIEBOLT] [IDEM=race-01]\n"
+            "[EN] Final tighten tie-bolt to 1,420.0 N·m under manual v1.\n"
+            "[ZH] 一版手册下终紧拉杆螺栓至 1,420.0 N·m。\n"
+            "<<TORQUE val=1,420.0 unit=N·m tol=3.0% phase=FINAL>>\n"
+            "<<CHECKPOINT code=TRQ-01 witness=HOLD>>\n"
+        ).encode("utf-8")
+        self.mux.ingest_chunk("ver-race", frame_v1, eof=False)
+        # A manual upgrade lands in the middle of the frame: the uncommitted
+        # 01.01 draft was stamped with v1 and must not be signed against v2.
+        self.store.register_manual_revision(
+            manual_id="GT9FA-HOT",
+            version=2,
+            revision_code="REV-2",
+            torque_specs=_specs(),
+            activate=True,
+        )
+        tail = "ENDSTEP\n".encode("utf-8")
+        rep = self.mux.ingest_chunk("ver-race", tail, eof=True)
+        self.assertEqual(rep.session_status, SessionStatus.STALE_MANUAL)
+        self.assertEqual(len(self.store.list_signed_steps("ver-race")), 0)
+
+        # Rebind to v2 and re-sign the same step against the new manual only.
+        rebound = self.mux.rebind_session("ver-race")
+        self.assertEqual(rebound.bound_manual_version, 2)
+        reframe = (
+            "STEP 01.01 [KIND=TORQUE] [COMP=ROTOR_TIEBOLT] [IDEM=race-01-v2]\n"
+            "[EN] Final tighten tie-bolt to 1,420.0 N·m under manual v2.\n"
+            "[ZH] 二版手册下终紧拉杆螺栓至 1,420.0 N·m。\n"
+            "<<TORQUE val=1,420.0 unit=N·m tol=3.0% phase=FINAL>>\n"
+            "<<CHECKPOINT code=TRQ-01 witness=HOLD>>\n"
+            "ENDSTEP\n"
+        ).encode("utf-8")
+        self.mux.ingest_chunk("ver-race", reframe, eof=True)
+        cards = self.store.list_signed_steps("ver-race")
+        self.assertEqual(len(cards), 1)
+        self.assertEqual(cards[0].manual_version, 2)
+        self.assertEqual(cards[0].torque_phase, "FINAL")
+
+
+
 if __name__ == "__main__":
     unittest.main()
