@@ -1,0 +1,54 @@
+{
+  "service": {
+    "host": "0.0.0.0",
+    "port": 8000,
+    "db_filename": "turbine_taskcard.sqlite3"
+  },
+  "stream": {
+    "max_session_buffer_bytes": 65536,
+    "max_frame_chars": 32768,
+    "max_line_chars": 4096,
+    "max_nesting_depth": 4,
+    "compact_threshold_bytes": 4096,
+    "allow_gb18030_fallback": false
+  },
+  "manual_defaults": {
+    "manual_id": "GT9FA-HOT-SECTION",
+    "version": 1,
+    "revision_code": "REV-2026.1",
+    "late_window_steps": 2,
+    "allowed_majors": [1, 2, 3, 4, 5],
+    "torque_specs": {
+      "ROTOR_TIEBOLT": {
+        "min_nm": "1350.0",
+        "max_nm": "1500.0",
+        "max_tolerance_pct": "5.0",
+        "require_hold": true
+      },
+      "STAGE1_BUCKET": {
+        "min_nm": "180.0",
+        "max_nm": "260.0",
+        "max_tolerance_pct": "4.0",
+        "require_hold": true
+      },
+      "NOZZLE_SHROUD": {
+        "min_nm": "420.0",
+        "max_nm": "540.0",
+        "max_tolerance_pct": "4.5",
+        "require_hold": true
+      },
+      "TRANSITION_PIECE": {
+        "min_nm": "280.0",
+        "max_nm": "360.0",
+        "max_tolerance_pct": "5.0",
+        "require_hold": false
+      },
+      "COMBUSTOR_LINER": {
+        "min_nm": "95.0",
+        "max_nm": "145.0",
+        "max_tolerance_pct": "6.0",
+        "require_hold": false
+      }
+    }
+  }
+}
